@@ -4,7 +4,15 @@ const Student = require('../models/Student');
 exports.markAttendance = async (req, res) => {
   try {
     const { date, records } = req.body; // records is an array of { studentId, status }
-    
+
+    // --- Input validation ---
+    if (!date) {
+      return res.status(400).json({ message: 'Date is required' });
+    }
+    if (!records || !Array.isArray(records) || records.length === 0) {
+      return res.status(400).json({ message: 'No attendance records provided' });
+    }
+
     // Check if attendance already marked for this date
     const existing = await Attendance.findOne({ where: { date } });
     if (existing) {

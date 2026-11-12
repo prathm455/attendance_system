@@ -6,72 +6,78 @@ const MarkAttendance = () => {
   const [students, setStudents] = useState([]);
   const [attendanceDate, setAttendanceDate] = useState(new Date().toISOString().split('T')[0]);
   const [records, setRecords] = useState({});
+  const [banner, setBanner] = useState({ show: false, message: '', type: 'success' });
 
   useEffect(() => {
     fetchData();
   }, [attendanceDate]);
 
+  // ── Helper ────────────────────────────────────────────────────────────────
+
+  // Show a coloured banner below the Save button that auto-hides after 3 s
+  const showBanner = (message, type = 'success') => {
+    setBanner({ show: true, message, type });
+    setTimeout(() => setBanner({ show: false, message: '', type: 'success' }), 3000);
+  };
+
+  // ── API calls ─────────────────────────────────────────────────────────────
+
   const fetchData = async () => {
     try {
-      // First get all students
       const studentsRes = await api.get('/students');
       setStudents(studentsRes.data);
 
-      // Then get attendance for selected date
       const attRes = await api.get(`/attendance/date/${attendanceDate}`);
-      
-      // Map existing records
+
       const existing = {};
       if (attRes.data && attRes.data.length > 0) {
-        attRes.data.forEach(r => {
-          existing[r.StudentId] = r.status;
-        });
+        // Date already has records — load them
+        attRes.data.forEach(r => { existing[r.StudentId] = r.status; });
       } else {
-        // Default to Present if no records exist yet for today
-        studentsRes.data.forEach(s => {
-          existing[s.id] = 'Present';
-        });
+        // No records yet — default everyone to Present
+        studentsRes.data.forEach(s => { existing[s.id] = 'Present'; });
       }
       setRecords(existing);
     } catch (error) {
-      console.error('Error fetching data:', error);
+      showBanner('Failed to load attendance data', 'error');
     }
   };
 
   const handleStatusChange = (studentId, status) => {
-    setRecords(prev => ({
-      ...prev,
-      [studentId]: status
-    }));
+    setRecords(prev => ({ ...prev, [studentId]: status }));
   };
 
   const handleSave = async () => {
+    if (students.length === 0) {
+      showBanner('No students found. Please add students first.', 'error');
+      return;
+    }
     try {
       const dataToSave = Object.keys(records).map(studentId => ({
         studentId: parseInt(studentId),
-        status: records[studentId]
+        status: records[studentId],
       }));
 
-      await api.post('/attendance', {
-        date: attendanceDate,
-        records: dataToSave
-      });
-
-      alert('Attendance saved successfully!');
+      await api.post('/attendance', { date: attendanceDate, records: dataToSave });
+      showBanner('Attendance saved successfully!');
     } catch (error) {
-      alert('Error saving attendance');
+      showBanner(error.response?.data?.message || 'Failed to save attendance', 'error');
     }
   };
+
+  // ── Derived counts — computed from records, update instantly on every click ──
+  const presentCount = Object.values(records).filter(s => s === 'Present').length;
+  const absentCount  = Object.values(records).filter(s => s === 'Absent').length;
+
+  // ── UI ────────────────────────────────────────────────────────────────────
 
   return (
     <div>
       <div className="topbar">
         <h1 className="page-title">Mark Attendance</h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <input 
-            type="date" 
-            className="input-field" 
-            value={attendanceDate}
+          <input
+            type="date" className="input-field" value={attendanceDate}
             onChange={(e) => setAttendanceDate(e.target.value)}
             style={{ width: 'auto' }}
           />
@@ -80,6 +86,40 @@ const MarkAttendance = () => {
           </button>
         </div>
       </div>
+
+      {/* Inline banner — appears here instead of an alert() popup */}
+      {banner.show && (
+        <div style={{
+          marginBottom: '1.5rem', padding: '0.9rem 1.25rem', borderRadius: '10px',
+          background: banner.type === 'success' ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)',
+          border: `1px solid ${banner.type === 'success' ? 'var(--success)' : 'var(--danger)'}`,
+          color: banner.type === 'success' ? 'var(--success)' : 'var(--danger)',
+          fontWeight: 500,
+        }}>
+          {banner.type === 'success' ? '✓' : '✕'} {banner.message}
+        </div>
+      )}
+
+      {/* Live Present / Absent / Total counter — only shown when students exist */}
+      {students.length > 0 && (
+        <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
+          <div className="glass-panel" style={{ padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: 'var(--success)', display: 'inline-block', flexShrink: 0 }} />
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Present</span>
+            <span style={{ fontWeight: '700', fontSize: '1.4rem', color: 'var(--success)' }}>{presentCount}</span>
+          </div>
+          <div className="glass-panel" style={{ padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: 'var(--danger)', display: 'inline-block', flexShrink: 0 }} />
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Absent</span>
+            <span style={{ fontWeight: '700', fontSize: '1.4rem', color: 'var(--danger)' }}>{absentCount}</span>
+          </div>
+          <div className="glass-panel" style={{ padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: 'var(--primary-color)', display: 'inline-block', flexShrink: 0 }} />
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Total</span>
+            <span style={{ fontWeight: '700', fontSize: '1.4rem' }}>{students.length}</span>
+          </div>
+        </div>
+      )}
 
       <div className="glass-panel" style={{ padding: '1.5rem', overflowX: 'auto' }}>
         <table>
@@ -93,7 +133,9 @@ const MarkAttendance = () => {
           <tbody>
             {students.length === 0 ? (
               <tr>
-                <td colSpan="3" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>No students found. Add students first.</td>
+                <td colSpan="3" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
+                  No students found. Add students first.
+                </td>
               </tr>
             ) : (
               students.map(student => (
@@ -103,18 +145,16 @@ const MarkAttendance = () => {
                   <td>
                     <div style={{ display: 'flex', gap: '1rem' }}>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                        <input 
-                          type="radio" 
-                          name={`status-${student.id}`} 
+                        <input
+                          type="radio" name={`status-${student.id}`}
                           checked={records[student.id] === 'Present'}
                           onChange={() => handleStatusChange(student.id, 'Present')}
                         />
                         <span style={{ color: records[student.id] === 'Present' ? 'var(--success)' : 'inherit' }}>Present</span>
                       </label>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                        <input 
-                          type="radio" 
-                          name={`status-${student.id}`} 
+                        <input
+                          type="radio" name={`status-${student.id}`}
                           checked={records[student.id] === 'Absent'}
                           onChange={() => handleStatusChange(student.id, 'Absent')}
                         />
